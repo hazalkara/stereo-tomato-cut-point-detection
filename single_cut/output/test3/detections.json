@@ -1,0 +1,56 @@
+{
+  "left_image": {
+    "width": 640,
+    "height": 480,
+    "objects": [
+      {
+        "id": 1,
+        "label": "tomato",
+        "confidence": 0.99,
+        "bbox": {
+          "x_min": 195,
+          "y_min": 202,
+          "x_max": 294,
+          "y_max": 278
+        },
+        "center": {
+          "x": 244,
+          "y": 240
+        },
+        "stem_point": {
+          "x": 281,
+          "y": 210
+        },
+        "uncertain": false,
+        "stem_uncertain": false
+      }
+    ]
+  },
+  "right_image": {
+    "width": 640,
+    "height": 480,
+    "objects": [
+      {
+        "id": 1,
+        "label": "tomato",
+        "confidence": 0.99,
+        "bbox": {
+          "x_min": 275,
+          "y_min": 220,
+          "x_max": 375,
+          "y_max": 296
+        },
+        "center": {
+          "x": 325,
+          "y": 258
+        },
+        "stem_point": {
+          "x": 365,
+          "y": 226
+        },
+        "uncertain": false,
+        "stem_uncertain": false
+      }
+    ]
+  }
+}
