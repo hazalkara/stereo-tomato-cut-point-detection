@@ -26,9 +26,29 @@ Python'da doğrulama
 orijinal pikseller üzerine OpenCV ile işaretleme ──► *_marked.jpg + detections.json
 ```
 
-- **Model görüntü üretmez, yalnızca koordinat verir.** İşaretleme her zaman orijinal görüntü üzerinde yapılır; koordinatlar orijinal piksel sisteminde (sol üst köşe başlangıç) tutulur, sabit çözünürlük varsayılmaz.
-- **Stereo eşleme:** Aynı fiziksel domates sol ve sağ görüntüde aynı `id` ile döner; çıktı şeması ileride derinlik modülü eklenecek şekilde tasarlanmıştır.
-- **Kesim noktası kuralları:** Nokta kırmızı meyve kabuğunda değil, meyvenin kendi kısa yeşil sapında (pedicel/çanak) olmalı; uzak dal uçları ve masa yansımaları dışlanır. Bu kurallar, ilk denemelerde noktanın meyvenin üstüne ya da yanlış dal parçasına düşmesi üzerine istem (prompt) iyileştirmeleriyle oluşturuldu.
+## Yöntemdeki özgün noktalar
+
+**1. Algı ile geometri ayrımı.** Görsel dil modeli yalnızca *algı* işini yapar: meyveyi bulur, sınır kutusunu ve kesim noktasını seçer. Sayısal ve geometrik her şey yerelde, deterministik olarak yapılır. Modelin döndürdüğü merkez kullanılmaz; merkez sınır kutusundan `round((x_min + x_max)/2), round((y_min + y_max)/2)` ile yeniden hesaplanır. Böylece modelin aritmetik hatası sonuca girmez ve merkez tekrarlanabilir olur. Model görüntü üretmez ve çizim yapmaz; işaretleme her zaman orijinal pikseller üzerinde OpenCV ile yapılır.
+
+**2. İki görüntü tek istekte (ortak stereo bağlam).** Sol ve sağ görüntü, sırası etiketlenerek (`IMAGE 1 — LEFT`, `IMAGE 2 — RIGHT`) aynı istekte gönderilir. Model iki görünümü birlikte gördüğü için aynı fiziksel domatese iki görüntüde aynı `id`'yi verir, yani stereo eşlemeyi kendisi yapar. İstemde örnek bir sol→sağ koordinat çifti verilerek (sağda x'in büyüdüğü bir kayma) beklenen geometri gösterilir. Eşleme belirsizse `id = null` ve `uncertain = true` döner; uydurma eşleşme yerine "bilmiyorum" tercih edilir.
+
+**3. Şemaya bağlı çıktı.** Yanıt serbest metin olarak ayrıştırılmaz. `responses.parse(..., text_format=StereoDetectionResult)` ile doğrudan Pydantic şemasına bağlanır. Şema düzeyinde kurallar vardır: `confidence ∈ [0, 1]`, `x_min < x_max`, `y_min < y_max`, genişlik ve yükseklik > 0. Geçersiz yanıt sessizce kullanılmaz, hata olarak yükselir.
+
+**4. Orijinal piksel koordinat sistemi.** Görüntü boyutları OpenCV ile gerçek dosyadan okunur ve isteme yazılır. Görüntüler `detail = "original"` ile küçültülmeden gönderilir. Modelin bildirdiği W×H gerçek boyutla uyuşmazsa uyarı verilir ve doğrulama gerçek boyuta göre yapılır. Sabit çözünürlük ya da normalize koordinat varsayılmaz.
+
+**5. Asimetrik tolerans penceresi (kesim noktası denetimi).** Kesim noktası meyvenin *üstündeki* sapta olduğu için meyve kutusunun etrafında asimetrik bir pencere tanımlanır: yatayda ±50 px, aşağıda 40 px, yukarıda 90 px. Nokta bu pencerenin dışına düşerse atılmaz, `stem_uncertain = true` olarak işaretlenir. Bu yumuşak bir denetimdir: robot o meyveyi atlayabilir ya da yeniden görüntü alabilir.
+
+**6. İki ayrı belirsizlik bayrağı.** `uncertain` stereo eşlemenin, `stem_uncertain` kesim noktasının güvenilirliğini ayrı ayrı taşır. Meyve doğru bulunmuş ama sapı görünmüyor olabilir; bu durum eşleme hatasından ayrı ele alınabilir.
+
+**7. Hata durumlarından türetilen istem tasarımı.** İlk denemelerde nokta kırmızı kabuğa, uzak dal uçlarına, komşu kurumuş çanaklara ya da masadaki yansımaya düştü. İstem bu hatalara göre yeniden yazıldı:
+- **Anatomik tanım:** nokta, meyvenin kendi kısa pedicel/çanak bağlantısında olmalı ve meyvenin üstünden yalnızca ~40 px'e kadar yukarıda aranmalı.
+- **Açık "yapma" listesi:** kabuk, uzak düğüm, komşu meyve, boşluk ve yansıma.
+- **Öz denetim listesi:** "Yeşil doku mu? Bu meyvenin bağlantısı mı? Kabukta değil mi?" Cevaplardan biri hayırsa model koordinatı düzeltir.
+- **Kopmuş meyve için yedek kural:** dal yoksa nokta sap izine konur.
+
+**8. Yalnızca model bulunamazsa yedek model.** Varsayılan model hesapta yoksa (`model_not_found` vb.) belgelenmiş yedek modele geçilir. Zaman aşımı, bağlantı ve HTTP hataları yedekle gizlenmez, ayrı mesajlarla raporlanır.
+
+**9. Üç aday kesim noktası deneyi (`three_cuts`).** Aynı mimariyle her meyve için dal boyunca üç ayrı aday nokta istenir: `cut_left`, `cut_middle` ve `cut_right`. Kısıt `cut_left.x < cut_middle.x < cut_right.x` şeklindedir ve noktalar birbirinden ayrık, yeşil doku üzerinde olmalıdır. `cut_middle` meyvenin doğal hasat bağlantısıdır. Amaç, tek nokta yerine robotun erişebileceği alternatif kesim konumlarını test etmektir.
 
 ## Sonuçlar
 
@@ -59,6 +79,12 @@ Aynı sahne üç farklı ışık koşulunda çekildi:
 | Tek görüntü | `gpt-5.6-luna` | ~5 s |
 
 Sürenin neredeyse tamamı API çağrısıdır; yerel OpenCV işlemleri 50 ms'nin altındadır. Bu nedenle hızlanma dil değiştirmekle değil, model seçimi, ilgi bölgesi (ROI) kırpma veya yerel bir algılama modeliyle sağlanabilir. Koordinat doğruluğu için görüntüler küçültülmeden gönderilir.
+
+**Sınırlamalar ve notlar**
+- `confidence` modelin kendi beyanıdır, kalibre edilmiş bir olasılık değildir. Karar için asıl ölçüt tekrarlanabilirlik (±px) ve belirsizlik bayraklarıdır.
+- Testler tek bir sahne ve tek bir meyve üzerindedir. Kalabalık salkım ve örtüşen meyvelerde eşleme henüz denenmedi.
+- Görüntüler doğrultulmamış (dikey fark ~16 px). Derinlik için önce stereo kalibrasyon ve rectification gerekir.
+- 13–15 s'lik gecikme gerçek zamanlı hasat için yüksektir. Sistem şu haliyle kesim noktası seçimini doğrulayan bir prototiptir.
 
 ## İki uygulama
 
