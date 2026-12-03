@@ -9,22 +9,37 @@ Hasat robotu için, stereo kamera çiftinin sol ve sağ görüntülerinde **doma
 
 ## Yaklaşım
 
+Uygulama ile görsel dil modeli API'si arasındaki iletişim tek bir istek–yanıt döngüsüdür. Görüntüler bir kez gönderilir, geri yalnızca koordinatlar gelir; geri kalan her adım yereldir.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant K as Stereo kamera
+    participant U as Uygulama (Python + OpenCV)
+    participant A as OpenAI Responses API
+    participant D as Doğrulama (Pydantic + kurallar)
+
+    K->>U: sol.png ve sağ.png
+    U->>U: OpenCV ile yükle, gerçek W×H oku, base64 kodla
+    U->>A: TEK istek - sistem istemi + W×H bilgisi + IMAGE 1 sol + IMAGE 2 sağ (detail original)
+    Note over A: Sadece algı - meyve kutusu, kesim noktası, sol-sağ ortak id
+    A-->>U: Şemaya bağlı JSON (StereoDetectionResult)
+    alt Model hesapta yok
+        U->>A: Aynı istek yedek modelle
+        A-->>U: Şemaya bağlı JSON
+    end
+    U->>D: Ham tespitler
+    D->>D: Merkezi kutudan yeniden hesapla, görüntü dışını reddet
+    D->>D: Kesim noktası asimetrik pencerede mi? Değilse stem_uncertain
+    D-->>U: Doğrulanmış tespitler
+    U->>U: Orijinal piksellere OpenCV ile işaretle
+    Note over U: Çıktı - left_marked.jpg, right_marked.jpg, detections.json
 ```
-sol + sağ görüntü ──► OpenCV ile yükle, gerçek W×H oku ──► base64
-        │
-        ▼
-TEK API çağrısı (iki görüntü birlikte; 1 = sol, 2 = sağ, detail = original)
-  yapılandırılmış çıktı: Pydantic şeması (StereoDetectionResult)
-        │
-        ▼
-Python'da doğrulama
-  - merkez, sınır kutusundan yeniden hesaplanır: c = ((x_min + x_max)/2, (y_min + y_max)/2)
-  - görüntü dışındaki kutu / merkez / kesim noktaları reddedilir
-  - kesim noktası meyveye yakın olmalı (meyvenin üstünde ek pay tanınır)
-        │
-        ▼
-orijinal pikseller üzerine OpenCV ile işaretleme ──► *_marked.jpg + detections.json
-```
+
+Doğrulama kuralları kısaca:
+- Merkez sınır kutusundan yeniden hesaplanır: c = ((x_min + x_max)/2, (y_min + y_max)/2).
+- Görüntü dışındaki kutu, merkez ve kesim noktaları reddedilir.
+- Kesim noktası meyveye yakın olmalıdır; meyvenin üstünde ek pay tanınır.
 
 ## Yöntemdeki özgün noktalar
 
